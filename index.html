@@ -58,6 +58,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav a{flex:none;padding:10px 14px;border-radius:10px;color:var(--mut);text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap}
 .nav a:hover{color:var(--ink);background:var(--soft)}
 .nav a.on{color:var(--ink);background:var(--soft)}
+.nav a.login{background:var(--pri);color:var(--onpri)}
+.nav a.login:hover{background:var(--prih);color:var(--onpri)}
 .nav .dot{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:99px;background:var(--acc);color:#fff;font-size:12px;line-height:20px;text-align:center}
 /* hero */
 .hero{margin-top:20px;border-radius:32px;background:radial-gradient(ellipse 55% 75% at 78% 45%,var(--mint2),transparent 70%),var(--mint);display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;padding:clamp(28px,4.5vw,60px);position:relative;overflow:hidden}
@@ -299,16 +301,46 @@ const LKEY='nutriconecta-v1';
 function loadLocal(){let st=null;try{st=JSON.parse(localStorage.getItem(LKEY)||'null')}catch(e){}
  S.pros=st?.pros||DEMO.map(p=>({...p}));S.bk=st?.bk||{};}
 function saveLocal(){try{localStorage.setItem(LKEY,JSON.stringify({pros:S.pros,bk:S.bk}))}catch(e){}}
-const api={
+/* ---------- Supabase ---------- */
+const SB_URL='https://bspvulcfwfecmzhiumze.supabase.co';
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJzcHZ1bGNmd2ZlY216aGl1bXplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjcyMTQsImV4cCI6MjExMjE0MzIxNH0.3jEmlqRmFs_2FfrV2XSzLL5xbcP4oiItbnp4feCgpko';
+const SB_LIB='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+let sb=null;
+const loadScript=src=>new Promise(r=>{const e=document.createElement('script');e.src=src;e.onload=()=>r(true);e.onerror=()=>r(false);document.head.appendChild(e)});
+const PRO_COLS=['name','crn','uf','city','modality','price','duration','specialties','days','hours','bio','premium'];
+async function sbLoad(){
+ const [p,b,busy,rv]=await Promise.all([sb.from('pros').select('*').order('created_at'),S.me?sb.from('bookings').select('*'):Promise.resolve({data:[]}),sb.rpc('busy_slots'),sb.rpc('public_reviews')]);
+ if(p.error)throw p.error;
+ S.pros=p.data.map(r=>({...r,price:Number(r.price)}));
+ const bk={};for(const r of (b.data||[]))(bk[r.patient_id]||=[]).push({id:r.id,proId:r.pro_id,when:r.slot,price:Number(r.price),fee:Number(r.fee),pay:r.pay,status:r.status,receipt:r.receipt,rating:r.rating,comment:r.comment,hidden:r.hidden,createdAt:r.created_at});
+ S.bk=bk;S.busy=new Set((busy.data||[]).map(x=>x.pro_id+'|'+x.slot));
+ const rvs={};for(const r of (rv.data||[]))(rvs[r.pro_id]||=[]).push({r:r.rating,t:r.comment||'',src:'app'});S.revs=rvs;S.stale=false}
+async function sbRefresh(){try{await sbLoad()}catch(e){S.stale=true}render()}
+const sbErr=e=>{const m=String(e?.message||'');if(e?.code==='23505')return 'Esse horário acabou de ser reservado. Escolha outro.';if(/Invalid login/i.test(m))return 'E-mail ou senha incorretos.';if(/not confirmed/i.test(m))return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';if(/already registered/i.test(m))return 'Este e-mail já tem conta. Use a opção Entrar.';if(/at least 6/i.test(m))return 'A senha precisa ter pelo menos 6 caracteres.';if(/rate limit/i.test(m))return 'Muitas tentativas. Aguarde alguns minutos.';return m||'Algo deu errado. Tente de novo.'};
+const sbApi={
+ async setPro(_,p){const m=myPro();const row={};for(const k of PRO_COLS)row[k]=p[k];
+  const r=m?await sb.from('pros').update(row).eq('id',m.id):await sb.from('pros').insert({...row,user_id:S.me});if(r.error)throw r.error;await sbRefresh()},
+ async patchPro(id,patch){const r=await sb.from('pros').update(patch).eq('id',id);if(r.error)throw r.error;await sbRefresh()},
+ async delPro(id){const r=await sb.from('pros').delete().eq('id',id);if(r.error)throw r.error;await sbRefresh()},
+ async addBooking(item){const r=await sb.from('bookings').insert({pro_id:item.proId,slot:item.when,pay:item.pay}).select().single();if(r.error)throw r.error;await sbRefresh();return {...item,id:r.data.id,price:Number(r.data.price),fee:Number(r.data.fee),receipt:r.data.receipt}},
+ async updBooking(_,id,patch){const row={};for(const [k,v] of Object.entries(patch))row[k==='endedAt'?'ended_at':k]=v;const r=await sb.from('bookings').update(row).eq('id',id);if(r.error)throw r.error;await sbRefresh()}
+};
+const api0={
  async setPro(id,p){if(S.db){await S.db.doc('pros/'+id).set(p)}else{const i=S.pros.findIndex(x=>x.id===id);const v={...p,id};i<0?S.pros.push(v):S.pros[i]=v;saveLocal();render()}},
  async patchPro(id,patch){if(S.db){await S.db.doc('pros/'+id).update(patch)}else{const p=S.pros.find(x=>x.id===id);Object.assign(p,patch);saveLocal();render()}},
- async setBookings(u,items){if(S.db){await S.db.doc('bookings/'+u).set({items})}else{S.bk[u]=items;saveLocal();render()}}
+ async setBookings(u,items){if(S.db){await S.db.doc('bookings/'+u).set({items})}else{S.bk[u]=items;saveLocal();render()}},
+ async delPro(id){S.pros=S.pros.filter(p=>p.id!==id);saveLocal();render()},
+ async addBooking(item){await api0.setBookings(S.me,[...myBk(),item]);return item},
+ async updBooking(u,id,patch){await api0.setBookings(u,(S.bk[u]||[]).map(b=>b.id===id?{...b,...patch}:b))}
 };
-async function guard(fn){try{await fn();return true}catch(e){toast(e?.code==='quota_exceeded'?'Limite de dados atingido. Avise o administrador.':'Não foi possível salvar. Verifique se você tem permissão para usar o app.');return false}}
+const api=new Proxy({},{get:(_,k)=>(S.mode==='supa'?sbApi:api0)[k]});
+async function guard(fn){try{await fn();return true}catch(e){toast(e?.code==='quota_exceeded'?'Limite de dados atingido. Avise o administrador.':S.mode==='supa'?sbErr(e):'Não foi possível salvar. Verifique se você tem permissão para usar o app.');return false}}
+const myPro=()=>S.me?S.pros.find(p=>S.mode==='supa'?p.user_id===S.me:p.id===S.me):null;
+const isMine=p=>!!p&&myPro()?.id===p.id;
 
 const allBk=()=>Object.entries(S.bk).flatMap(([u,items])=>(items||[]).map(b=>({...b,uid:u})));
 const myBk=()=>(S.bk[S.me]||[]);
-const taken=(proId,when)=>allBk().some(b=>b.proId===proId&&b.when===when&&b.status!=='cancelada');
+const taken=(proId,when)=>!!S.busy?.has(proId+'|'+when)||allBk().some(b=>b.proId===proId&&b.when===when&&b.status!=='cancelada');
 function slotsFor(p){const out=[];const now=new Date();const base=new Date(now.getFullYear(),now.getMonth(),now.getDate());
  for(let i=0;i<DAYS_AHEAD;i++){const d=new Date(base);d.setDate(base.getDate()+i);if(!(p.days||[]).includes(d.getDay()))continue;
   const day={key:dkey(d),d,slots:[]};for(const h of (p.hours||[]).slice().sort()){const k=day.key+' '+h;if(parseKey(k)<=now)continue;day.slots.push({k,h,busy:taken(p.id,k)})}
@@ -317,7 +349,7 @@ function slotsFor(p){const out=[];const now=new Date();const base=new Date(now.g
 const freeSlots=(p,n)=>{const out=[];for(const d of slotsFor(p))for(const s of d.slots){if(!s.busy)out.push(s.k);if(out.length>=n)return out}return out};
 const nextFree=p=>freeSlots(p,1)[0]||null;
 function rating(p){const rs=(p.reviews||[]).map(r=>({r:r.r,t:r.t,src:'perfil'}));
- for(const b of allBk())if(b.proId===p.id&&b.rating&&!b.hidden)rs.push({r:b.rating,t:b.comment||'',src:'app',when:b.when});
+ if(S.mode==='supa')rs.push(...(S.revs?.[p.id]||[]));else for(const b of allBk())if(b.proId===p.id&&b.rating&&!b.hidden)rs.push({r:b.rating,t:b.comment||'',src:'app',when:b.when});
  const n=rs.length;return {n,avg:n?rs.reduce((a,x)=>a+Number(x.r||0),0)/n:0,list:rs}}
 const nota=r=>r.avg.toFixed(1).replace('.',',');
 const stars=avg=>`<span class="st" style="--p:${Math.round(avg/5*100)}%" aria-hidden="true">★★★★★</span>`;
@@ -341,7 +373,7 @@ const view=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:'busca
 function renderNav(){const v=view();const up=myBk().filter(b=>b.status==='confirmada'&&parseKey(b.when)>new Date(Date.now()-3600e3)).length;
  const items=[['buscar','Buscar'],['consultas','Minhas consultas'+(up?'<span class="dot">'+up+'</span>':'')],['profissional','Sou nutricionista']];
  if(S.owner)items.push(['admin','Moderação']);
- $('#nav').innerHTML=items.map(([k,t])=>`<a href="#${k}" class="${k===v?'on':''}">${t}</a>`).join('')}
+ $('#nav').innerHTML=items.map(([k,t])=>`<a href="#${k}" class="${k===v?'on':''}">${t}</a>`).join('')+(S.mode==='supa'?(S.me?`<a href="#" data-act="logout" title="${esc(S.email||'')}">Sair</a>`:`<a href="#" data-act="login" class="login">Entrar</a>`):'')}
 
 function render(){renderNav();const v=view();
  const html=v==='consultas'?viewConsultas():v==='profissional'?viewPro():v==='admin'&&S.owner?viewAdmin():viewBuscar();
@@ -350,12 +382,12 @@ function render(){renderNav();const v=view();
  if(v==='buscar'){if(fopen)$('#filters')?.classList.add('open');renderParts();mountScene();
   if(keepFocus){const el=document.getElementById(keepFocus);if(el){el.focus({preventScroll:true});try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}}
  renderTray();
- if(v==='profissional')resolveNames(allBk().filter(b=>b.proId===S.me).map(b=>b.uid));
+ if(v==='profissional')resolveNames(allBk().filter(b=>b.proId===myPro()?.id).map(b=>b.uid));
  if(v==='admin')resolveNames(allBk().map(b=>b.uid));}
 
 function noteBar(){if(S.mode==='local')return `<div class="note">Modo demonstração: os dados ficam salvos só neste navegador.</div>`;
  if(S.stale)return `<div class="note">Não foi possível carregar os dados agora; o que aparece pode estar desatualizado.</div>`;
- if(!S.me)return `<div class="note">Entre na sua conta Claude para agendar ou se cadastrar como nutricionista.</div>`;return ''}
+ if(!S.me)return S.mode==='supa'?(view()==='buscar'?'':`<div class="remind"><span>Entre ou crie sua conta para continuar.</span><button class="btn sm pri" data-act="login">Entrar</button></div>`):`<div class="note">Entre na sua conta Claude para agendar ou se cadastrar como nutricionista.</div>`;return ''}
 function reminder(){const now=new Date();const n=myBk().filter(b=>b.status==='confirmada'&&parseKey(b.when)>now&&parseKey(b.when)-now<48*3600e3).sort((a,b)=>a.when.localeCompare(b.when))[0];
  if(!n)return '';const p=S.pros.find(x=>x.id===n.proId);
  return `<div class="remind"><span class="row">${ic('clock')} Lembrete: consulta com ${esc(p?.name||'nutricionista')} ${esc(fmtWhen(n.when).toLowerCase())}.</span><a class="btn sm pri" href="#consultas">Ver consulta</a></div>`}
@@ -393,7 +425,7 @@ function viewBuscar(){const f=S.f,top=priceTop();if(f.max>top)f.max=top;
    <div class="bar"><div class="row"><h2 id="rcount"></h2><button class="btn sm ftoggle" data-act="ftoggle" aria-controls="filters">${ic('filter')} Filtros</button></div>
     <label class="row small" for="fsort"><span class="mut">Ordenar por</span><select id="fsort" class="fld"><option value="rel" ${f.sort==='rel'?'selected':''}>Relevância</option><option value="preco" ${f.sort==='preco'?'selected':''}>Menor preço</option><option value="nota" ${f.sort==='nota'?'selected':''}>Melhor avaliação</option><option value="horario" ${f.sort==='horario'?'selected':''}>Horário mais próximo</option></select></label></div>
    <div id="reslist" class="list"></div>
-   ${S.mode==='local'?'<p class="sample">Perfis, CRNs e avaliações são exemplos fictícios para demonstração.</p>':''}
+   ${S.mode==='local'?'<p class="sample">Perfis, CRNs e avaliações são exemplos fictícios para demonstração.</p>':S.pros.some(p=>p.is_sample)?'<p class="sample">Perfis marcados com (exemplo) são fictícios, para demonstração.</p>':''}
   </section></div></div>`}
 function renderParts(){const rl=$('#reslist');if(!rl)return;const list=filtered();const f=S.f;
  $('#rcount').textContent=list.length+(list.length===1?' nutricionista':' nutricionistas');
@@ -456,8 +488,8 @@ function openPerfil(id){const p=S.pros.find(x=>x.id===id);if(!p)return;const day
   ${days.length?`<div class="days" style="margin-top:14px">${days.map(d=>{const free=d.slots.some(s=>!s.busy);return `<button class="day${d.key===B.day?' on':''}" data-act="day" data-k="${d.key}" ${free?'':'disabled'}>${WD[d.d.getDay()]}<b>${pad(d.d.getDate())}</b>${MES[d.d.getMonth()]}</button>`}).join('')}</div>
   <div class="slots">${(cur?.slots||[]).map(s=>`<button class="slot${s.k===B.slot?' on':''}" data-act="slot" data-k="${s.k}" ${s.busy?'disabled aria-label="'+s.h+' ocupado"':''}>${s.h}</button>`).join('')}</div>`:'<p class="mut" style="margin-top:10px">Sem horários livres nos próximos 14 dias.</p>'}
   <p class="small mut" style="margin:14px 0 10px">${B.slot?'Selecionado: <b style="color:var(--ink)">'+esc(fmtWhen(B.slot))+'</b>':'Escolha dia e horário.'}</p>
-  <button class="btn pri wide" data-act="topay" ${B.slot&&S.me&&p.id!==S.me?'':'disabled'}>Continuar para pagamento</button>
-  ${!S.me?'<p class="small mut" style="margin-top:8px">Entre na sua conta para agendar.</p>':p.id===S.me?'<p class="small mut" style="margin-top:8px">Este é o seu próprio perfil.</p>':'<p class="small mut" style="margin-top:8px">Cancelamento gratuito pelo app.</p>'}
+  ${!S.me&&S.mode==='supa'?`<button class="btn pri wide" data-act="login" ${B.slot?'':'disabled'}>Entrar para agendar</button>`:`<button class="btn pri wide" data-act="topay" ${B.slot&&S.me&&!isMine(p)?'':'disabled'}>Continuar para pagamento</button>`}
+  ${!S.me?'<p class="small mut" style="margin-top:8px">Entre na sua conta para agendar.</p>':isMine(p)?'<p class="small mut" style="margin-top:8px">Este é o seu próprio perfil.</p>':'<p class="small mut" style="margin-top:8px">Cancelamento gratuito pelo app.</p>'}
  </aside></div></div>`,keep)}
 
 function openPay(){const p=S.pros.find(x=>x.id===B.pro);if(!p||!B.slot)return;const fee=Math.round(p.price*FEE*100)/100;
@@ -474,7 +506,7 @@ function openPay(){const p=S.pros.find(x=>x.id===B.pro);if(!p||!B.slot)return;co
 async function confirmBooking(){const p=S.pros.find(x=>x.id===B.pro);if(!p||!B.slot||!S.me)return;
  if(taken(p.id,B.slot)){toast('Esse horário acabou de ser reservado. Escolha outro.');B.slot=null;openPerfil(p.id);return}
  const item={id:uid(),proId:p.id,when:B.slot,price:Number(p.price),fee:Math.round(p.price*FEE*100)/100,pay:B.pay,status:'confirmada',createdAt:new Date().toISOString(),receipt:'NC-'+uid().toUpperCase().slice(-8)};
- if(!await guard(()=>api.setBookings(S.me,[...myBk(),item])))return;
+ let saved=null;if(!await guard(async()=>{saved=await api.addBooking(item)}))return;item.receipt=saved.receipt;item.price=saved.price;
  sheet(`<div class="sb" style="text-align:center;max-width:520px;margin:auto"><svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle cx="44" cy="44" r="42" fill="var(--okbg)"/><circle cx="44" cy="44" r="28" fill="var(--pri)"/><path d="M32 45l8 8 16-18" stroke="var(--onpri)" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
  <h2 style="margin-top:14px">Consulta confirmada</h2><p class="mut" style="margin-top:8px">${esc(p.name)} · ${esc(fmtWhen(item.when))}</p>
  <div class="sum sec" style="text-align:left"><div class="ln"><span>Comprovante</span><span>${esc(item.receipt)}</span></div><div class="ln"><span>Valor pago</span><span>${brl(item.price)}</span></div><div class="ln"><span>Forma</span><span>${esc({pix:'Pix',cartao:'Cartão',boleto:'Boleto'}[item.pay])}</span></div></div>
@@ -493,7 +525,7 @@ function viewConsultas(){const now=new Date();const items=myBk().slice().sort((a
  <h3 style="margin:8px 0 12px">Próximas</h3>${up.length?`<div class="list">${up.map(row).join('')}</div>`:'<div class="empty">Nenhuma consulta marcada. <a href="#buscar">Encontre um nutricionista</a>.</div>'}
  ${past.length?`<h3 style="margin:30px 0 12px">Histórico</h3><div class="list">${past.map(row).join('')}</div>`:''}
  <p class="sample">Nenhum dado de saúde é salvo no agendamento; suas informações são conversadas direto com o profissional na consulta.</p></div>`}
-async function updMine(id,patch){const items=myBk().map(b=>b.id===id?{...b,...patch}:b);return guard(()=>api.setBookings(S.me,items))}
+async function updMine(id,patch){return guard(()=>api.updBooking(S.me,id,patch))}
 
 let roomT=null;
 function openRoom(id){const b=myBk().find(x=>x.id===id);if(!b)return;const p=S.pros.find(x=>x.id===b.proId)||{name:'Profissional',id:'x'};const t0=Date.now();
@@ -513,10 +545,10 @@ function openReview(id){const b=myBk().find(x=>x.id===id);if(!b)return;const p=S
  <div class="row sec" style="justify-content:flex-end"><button class="btn" data-act="close">Depois</button><button class="btn pri" data-act="sendrev" ${RV.r?'':'disabled'}>Enviar avaliação</button></div></div>`)}
 
 /* ---------- área do nutricionista ---------- */
-function viewPro(){const mine=S.pros.find(p=>p.id===S.me);
- if(!S.me)return `<div class="wrap main">${noteBar()}<div class="empty">Entre na sua conta para criar seu perfil profissional.</div></div>`;
+function viewPro(){const mine=myPro();
+ if(!S.me)return `<div class="wrap main">${noteBar()}<div class="empty">Entre na sua conta para criar seu perfil profissional.${S.mode==='supa'?'<div style="margin-top:14px"><button class="btn pri" data-act="login">Entrar ou criar conta</button></div>':''}</div></div>`;
  if(!mine||S.editPro)return `<div class="wrap main">${noteBar()}${proForm(mine)}</div>`;
- const bs=allBk().filter(b=>b.proId===S.me);const now=new Date();
+ const bs=allBk().filter(b=>b.proId===mine.id);const now=new Date();
  const conf=bs.filter(b=>b.status==='confirmada').sort((a,b)=>a.when.localeCompare(b.when)),done=bs.filter(b=>b.status==='realizada');
  const paid=bs.filter(b=>b.status!=='cancelada');const gross=paid.reduce((a,b)=>a+Number(b.price||0),0);const fee=paid.reduce((a,b)=>a+Number(b.fee||b.price*FEE),0);const r=rating(mine);
  const nm=u=>esc(S.names[u]||'Paciente');
@@ -550,7 +582,7 @@ function proForm(p){const v=p||{days:[1,2,3,4,5],hours:['09:00','10:00','14:00',
 async function submitPro(e){e.preventDefault();const g=id=>document.getElementById(id).value.trim();const all=n=>[...$$(`#pform input[name=${n}]:checked`)].map(i=>i.value);
  const specs=all('spec');if(!specs.length){toast('Escolha ao menos uma especialidade.');return}
  const days=all('day').map(Number),hours=all('hour');if(!days.length||!hours.length){toast('Escolha ao menos um dia e um horário.');return}
- const old=S.pros.find(p=>p.id===S.me);const crn=g('pcrn');
+ const old=myPro();const crn=g('pcrn');
  const p={name:g('pn'),crn,uf:g('puf'),city:g('pcity'),modality:g('pmod'),price:Math.max(30,Number(g('pprice'))||0),duration:Number(g('pdur'))||50,specialties:specs,days,hours,bio:g('pbio'),
   verified:old&&old.crn===crn?!!old.verified:false,premium:!!old?.premium,reviews:old?.reviews||[],createdAt:old?.createdAt||new Date().toISOString()};
  if(await guard(()=>api.setPro(S.me,p))){S.editPro=false;toast(old?'Perfil atualizado.':'Perfil publicado! Ele já aparece na busca.');render()}}
@@ -558,7 +590,7 @@ async function submitPro(e){e.preventDefault();const g=id=>document.getElementBy
 /* ---------- moderação ---------- */
 function viewAdmin(){const pend=S.pros.filter(p=>!p.verified),ok=S.pros.filter(p=>p.verified);const revs=allBk().filter(b=>b.rating).sort((a,b)=>b.when.localeCompare(a.when));
  const all=allBk().filter(b=>b.status!=='cancelada');const gmv=all.reduce((a,b)=>a+Number(b.price||0),0),fees=all.reduce((a,b)=>a+Number(b.fee||0),0);
- const prow=p=>`<tr><td data-l="Profissional"><div class="row">${avatar(p,'sm')}<b>${esc(p.name)}</b></div></td><td data-l="Registro">${esc(p.crn)} · ${esc(p.uf)}</td><td data-l="Preço" class="num">${brl(p.price)}</td><td data-l="Situação">${verBadge(p)}</td><td data-l="Ação"><button class="btn sm" data-act="verify" data-id="${esc(p.id)}" data-v="${p.verified?0:1}">${p.verified?'Remover selo':'Marcar como verificado'}</button></td></tr>`;
+ const prow=p=>`<tr><td data-l="Profissional"><div class="row">${avatar(p,'sm')}<b>${esc(p.name)}</b></div></td><td data-l="Registro">${esc(p.crn)} · ${esc(p.uf)}</td><td data-l="Preço" class="num">${brl(p.price)}</td><td data-l="Situação">${verBadge(p)}</td><td data-l="Ação"><span class="row"><button class="btn sm" data-act="verify" data-id="${esc(p.id)}" data-v="${p.verified?0:1}">${p.verified?'Remover selo':'Marcar como verificado'}</button>${p.is_sample?`<button class="btn sm ghost" data-act="delpro" data-id="${esc(p.id)}">Excluir exemplo</button>`:''}</span></td></tr>`;
  return `<div class="wrap main">${noteBar()}<h1 style="font-size:clamp(30px,3.6vw,40px)">Moderação</h1><p class="mut" style="margin-top:8px">Visível só para o dono do app. Confira o registro no site do conselho regional antes de verificar.</p>
  <div class="stats"><div class="stat"><span>Profissionais</span><b>${S.pros.length}</b></div><div class="stat"><span>Aguardando verificação</span><b>${pend.length}</b></div><div class="stat"><span>Consultas pagas</span><b>${all.length}</b></div><div class="stat"><span>Volume transacionado</span><b>${brl(gmv)}</b></div><div class="stat"><span>Receita de comissão</span><b>${brl(fees)}</b></div><div class="stat"><span>Assinantes Premium</span><b>${S.pros.filter(p=>p.premium).length}</b></div></div>
  <div class="panel"><h2 style="margin-bottom:10px">Credenciais</h2><div class="scroll"><table class="stack"><thead><tr><th>Profissional</th><th>Registro</th><th class="num">Preço</th><th>Situação</th><th></th></tr></thead><tbody>${[...pend,...ok].map(prow).join('')||'<tr><td colspan="5" class="mut">Nenhum perfil.</td></tr>'}</tbody></table></div></div>
@@ -571,13 +603,14 @@ function sheet(html,keep){const o=$('#ov');const prev=o.querySelector('.ov');con
  document.body.style.overflow='hidden';if(prev&&keep)o.querySelector('.ov').scrollTop=st;else o.querySelector('.x').focus({preventScroll:true})}
 function closeSheet(){$('#ov').innerHTML='';document.body.style.overflow='';clearInterval(roomT);try{lastFocus?.focus({preventScroll:true})}catch(e){}}
 let tt=null;function toast(m){let t=$('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.textContent=m;clearTimeout(tt);tt=setTimeout(()=>t.remove(),3200)}
-async function resolveNames(ids){if(!S.user?.profiles)return;const need=[...new Set(ids)].filter(i=>i&&!(i in S.names));if(!need.length)return;
+async function resolveNames(ids){if(S.mode==='supa'){const need=[...new Set(ids)].filter(i=>i&&!(i in S.names));if(!need.length)return;const r=await sb.from('profiles').select('id,name').in('id',need);for(const i of need)S.names[i]='';for(const x of (r.data||[]))S.names[x.id]=x.name||'';render();return}
+ if(!S.user?.profiles)return;const need=[...new Set(ids)].filter(i=>i&&!(i in S.names));if(!need.length)return;
  try{const ps=await S.user.profiles(need);for(const i of need)S.names[i]=ps?.[i]?.name||'';render()}catch(e){}}
 
 document.addEventListener('click',async e=>{
  const cb=e.target.closest('[data-cmp]');if(cb){const id=cb.dataset.cmp;if(cb.checked){if(S.cmp.length>=3){cb.checked=false;toast('Compare até 3 profissionais por vez.');return}S.cmp.push(id)}else S.cmp=S.cmp.filter(x=>x!==id);renderTray();return}
  const fb=e.target.closest('[data-f]');if(fb){S.f[fb.dataset.f]=fb.dataset.v;renderParts();return}
- const a=e.target.closest('[data-act]');if(!a)return;const act=a.dataset.act,id=a.dataset.id;
+ const a=e.target.closest('[data-act]');if(!a)return;const act=a.dataset.act,id=a.dataset.id;if(a.tagName==='A'&&a.getAttribute('href')==='#')e.preventDefault();
  if(act==='bg'&&e.target!==a)return;
  switch(act){
   case 'bg':case 'close':closeSheet();break;
@@ -602,12 +635,17 @@ document.addEventListener('click',async e=>{
   case 'sendrev':{const t=($('#rvt')?.value||'').trim().slice(0,400);if(await updMine(RV.id,{rating:RV.r,comment:t})){closeSheet();toast('Obrigado! Sua avaliação foi publicada.')}break}
   case 'editpro':S.editPro=true;render();break;
   case 'canceledit':S.editPro=false;render();break;
-  case 'premium':{const m=S.pros.find(p=>p.id===S.me);if(m&&await guard(()=>api.patchPro(S.me,{premium:!m.premium})))toast(m.premium?'Premium cancelado.':'Premium ativado: seu perfil ganha destaque.');break}
+  case 'premium':{const m=myPro();if(m&&await guard(()=>api.patchPro(m.id,{premium:!m.premium})))toast(m.premium?'Premium cancelado.':'Premium ativado: seu perfil ganha destaque.');break}
   case 'verify':await guard(()=>api.patchPro(id,{verified:a.dataset.v==='1'}));break;
-  case 'hide':{const u=a.dataset.u;const items=(S.bk[u]||[]).map(b=>b.id===id?{...b,hidden:!b.hidden}:b);await guard(()=>api.setBookings(u,items));break}
+  case 'hide':{const u=a.dataset.u;const b=(S.bk[u]||[]).find(x=>x.id===id);if(b)await guard(()=>api.updBooking(u,id,{hidden:!b.hidden}));break}
+  case 'delpro':if(a.dataset.sure){await guard(()=>api.delPro(id))}else{a.dataset.sure='1';a.textContent='Confirmar exclusão';a.classList.add('acc')}break;
+  case 'login':if(B.pro&&$('.bookbox'))S.after={pro:B.pro,slot:B.slot};openLogin(S.me?'in':LM);break;
+  case 'lmode':LM=a.dataset.v;openLogin(LM);break;
+  case 'logout':await sb?.auth.signOut();toast('Você saiu da conta.');location.hash='#buscar';break;
+  case 'lforgot':{const em=$('#lemail')?.value.trim();if(!em){setLmsg('Digite seu e-mail acima e clique de novo.');break}const r=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});setLmsg(r.error?sbErr(r.error):'Enviamos um link para redefinir sua senha.',!r.error);break}
  }});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#ov').innerHTML)closeSheet()});
-document.addEventListener('submit',e=>{if(e.target.id==='pform')submitPro(e);else if(e.target.id==='hsearch'){e.preventDefault();renderParts();$('#res')?.scrollIntoView({behavior:'smooth'})}});
+document.addEventListener('submit',e=>{if(e.target.id==='lform')submitLogin(e);else if(e.target.id==='npform')submitNewPass(e);else if(e.target.id==='pform')submitPro(e);else if(e.target.id==='hsearch'){e.preventDefault();renderParts();$('#res')?.scrollIntoView({behavior:'smooth'})}});
 let qT=null;
 document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='fmax'){S.f.max=Number(t.value);renderParts()}
@@ -683,11 +721,50 @@ function initScene(){if(T||!window.THREE)return;try{
  if(!RM)addEventListener('pointermove',e=>{ptx=e.clientX/innerWidth*2-1;pty=e.clientY/innerHeight*2-1},{passive:true});
 }catch(e){T=null}}
 
+/* ---------- conta (Supabase Auth) ---------- */
+let LM='in';
+function setLmsg(m,ok){const el=$('#lmsg');if(el){el.textContent=m;el.style.color=ok?'var(--pri)':'var(--acc)'}}
+function openLogin(mode){LM=mode||'in';const up=LM==='up';
+ sheet(`<div class="sb" style="max-width:480px;margin:auto"><h2>${up?'Crie sua conta':'Entrar no NutriConecta'}</h2><p class="mut" style="margin-top:6px">${up?'Grátis para pacientes e nutricionistas.':'Use o e-mail e a senha da sua conta.'}</p>
+ <div class="seg" style="margin:18px 0"><button type="button" data-act="lmode" data-v="in" aria-pressed="${!up}">Entrar</button><button type="button" data-act="lmode" data-v="up" aria-pressed="${up}">Criar conta</button></div>
+ <form id="lform" class="form" style="grid-template-columns:minmax(0,1fr)" novalidate>
+  ${up?'<div><label for="lname">Seu nome</label><input id="lname" required maxlength="80" autocomplete="name"></div>':''}
+  <div><label for="lemail">E-mail</label><input id="lemail" type="email" required autocomplete="email"></div>
+  <div><label for="lpass">Senha</label><input id="lpass" type="password" required minlength="6" autocomplete="${up?'new-password':'current-password'}" placeholder="${up?'Mínimo de 6 caracteres':''}"></div>
+  <p id="lmsg" class="small" role="status" style="min-height:1.4em"></p>
+  <button class="btn pri wide" type="submit" id="lbtn">${up?'Criar conta':'Entrar'}</button></form>
+ ${up?'<p class="small mut" style="margin-top:12px">Ao criar a conta você concorda em usar o app só para fins de demonstração do MVP.</p>':'<button class="btn ghost wide" data-act="lforgot" style="margin-top:8px">Esqueci minha senha</button>'}</div>`);
+ setTimeout(()=>$(up?'#lname':'#lemail')?.focus(),50)}
+async function submitLogin(e){e.preventDefault();const em=$('#lemail').value.trim(),pw=$('#lpass').value,nm=$('#lname')?.value.trim();
+ if(!em||!pw)return setLmsg('Preencha e-mail e senha.');if(LM==='up'&&!nm)return setLmsg('Digite seu nome.');
+ const btn=$('#lbtn');btn.disabled=true;
+ const r=LM==='up'?await sb.auth.signUp({email:em,password:pw,options:{data:{name:nm},emailRedirectTo:location.origin+location.pathname}}):await sb.auth.signInWithPassword({email:em,password:pw});
+ btn.disabled=false;if(r.error)return setLmsg(sbErr(r.error));
+ if(LM==='up'&&!r.data.session){setLmsg('Conta criada! Enviamos um link de confirmação para '+em+'. Confirme e depois entre.',true);return}
+ toast('Bem-vindo(a)!')}
+function openNewPass(){sheet(`<div class="sb" style="max-width:480px;margin:auto"><h2>Nova senha</h2><form id="npform" class="form" style="grid-template-columns:minmax(0,1fr);margin-top:16px"><div><label for="np">Nova senha</label><input id="np" type="password" minlength="6" required autocomplete="new-password"></div><p id="lmsg" class="small" role="status"></p><button class="btn pri wide" type="submit">Salvar senha</button></form></div>`)}
+async function submitNewPass(e){e.preventDefault();const r=await sb.auth.updateUser({password:$('#np').value});if(r.error)return setLmsg(sbErr(r.error));closeSheet();toast('Senha atualizada.')}
+async function setSession(sess){const id=sess?.user?.id||null;const changed=id!==S.me;S.me=id;S.email=sess?.user?.email||'';
+ if(!changed)return;S.names={};S.owner=false;
+ if(id){const r=await sb.rpc('is_admin');S.owner=r.data===true}
+ await sbRefresh();
+ if(id&&$('#lform')){closeSheet();if(S.after){const a=S.after;S.after=null;B={pro:a.pro,day:a.slot?.slice(0,10),slot:a.slot,pay:'pix'};openPerfil(a.pro)}}}
+async function bootSupa(){if(!(await loadScript(SB_LIB))||!window.supabase)return false;
+ try{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,detectSessionInUrl:true}})}catch(e){return false}
+ S.mode='supa';render();
+ const {data}=await sb.auth.getSession();S.me='__';await setSession(data.session);
+ try{const p=new URLSearchParams(location.hash.slice(1));if(p.get('access_token')||p.get('error')){if(p.get('error'))toast('O link expirou ou é inválido. Tente de novo.');history.replaceState(null,'',location.pathname+'#buscar');render()}}catch(e){}
+ if(!S.pros.length&&S.stale){S.mode='local';loadLocal();S.f.max=priceTop();render();toast('Sem conexão com o servidor: modo demonstração.');return true}
+ S.f.max=priceTop();render();
+ sb.auth.onAuthStateChange((ev,sess)=>{if(ev==='PASSWORD_RECOVERY'){setSession(sess).then(openNewPass);return}setSession(sess)});
+ setInterval(()=>{if(document.hidden||$('#ov').innerHTML||$('#pform')||document.activeElement?.matches?.('input,textarea,select'))return;sbRefresh()},30000);
+ return true}
+
 /* ---------- inicialização ---------- */
 async function boot(){
  const c=window.claude;let db=null,u=null;
  if(c?.use){[u,db]=await Promise.all([c.use('user').catch(()=>null),c.use('db').catch(()=>null)])}
- if(!db){S.mode='local';S.me='voce';S.owner=true;loadLocal();S.f.max=priceTop();render();return}
+ if(!db){if(await bootSupa())return;S.mode='local';S.me='voce';S.owner=true;loadLocal();S.f.max=priceTop();render();return}
  S.mode='db';S.db=db;S.user=u;
  try{S.me=(await u?.id())||null}catch(e){S.me=null}
  try{S.owner=(await u?.isOwner())??false}catch(e){}
