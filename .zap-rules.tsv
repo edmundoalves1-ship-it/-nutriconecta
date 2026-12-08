@@ -1,0 +1,5 @@
+# Regras do ZAP baseline: ID<TAB>IGNORE|WARN|FAIL<TAB>(comentário)
+# Mantenha FAIL para cabeçalhos de segurança essenciais.
+10038	WARN	(Content Security Policy ausente - corrigir via <meta> ou cabeçalho do host)
+10020	WARN	(Anti-clickjacking - exige cabeçalho HTTP, não funciona via <meta>)
+10021	WARN	(X-Content-Type-Options ausente)

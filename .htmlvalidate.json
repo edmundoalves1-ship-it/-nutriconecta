@@ -1,0 +1,8 @@
+{
+  "extends": ["html-validate:recommended", "html-validate:a11y"],
+  "rules": {
+    "no-inline-style": "off",
+    "require-sri": ["error", { "target": "crossorigin" }],
+    "long-title": "off"
+  }
+}

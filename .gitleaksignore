@@ -1,0 +1,6 @@
+# Exceções revisadas manualmente. Cada linha = fingerprint de um achado do Gitleaks.
+# Chave ANON do Supabase (payload: role=anon). É pública por design e só funciona
+# com as policies de RLS. Revisado em 2026-12-08. Recomendação: migrar para a
+# publishable key (sb_publishable_...) e rotacionar a anon legada.
+index.html:jwt:442
+0afe78e417639b3c64cfdb7494ba7b251903a06d:index.html:jwt:306

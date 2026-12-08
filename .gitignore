@@ -1,0 +1,12 @@
+node_modules/
+reports/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+coverage/
+dist/
+.claude/settings.local.json
+zap.yaml

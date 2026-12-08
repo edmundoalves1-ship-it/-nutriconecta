@@ -438,7 +438,8 @@ function loadLocal(){let st=null;try{st=JSON.parse(localStorage.getItem(LKEY)||'
 function saveLocal(){try{localStorage.setItem(LKEY,JSON.stringify({pros:S.pros,bk:S.bk}))}catch(e){}}
 /* ---------- Supabase ---------- */
 const SB_URL='https://bspvulcfwfecmzhiumze.supabase.co';
-const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJzcHZ1bGNmd2ZlY216aGl1bXplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjcyMTQsImV4cCI6MjExMjE0MzIxNH0.3jEmlqRmFs_2FfrV2XSzLL5xbcP4oiItbnp4feCgpko';
+// Chave ANON: pública por design; a segurança vem das policies de RLS (exceção revisada em .gitleaksignore)
+const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJzcHZ1bGNmd2ZlY216aGl1bXplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjcyMTQsImV4cCI6MjExMjE0MzIxNH0.3jEmlqRmFs_2FfrV2XSzLL5xbcP4oiItbnp4feCgpko'; // nosemgrep: detected-jwt-token, jwt
 const SB_LIB='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
 let sb=null;
 const loadScript=src=>new Promise(r=>{const e=document.createElement('script');e.src=src;e.onload=()=>r(true);e.onerror=()=>r(false);document.head.appendChild(e)});

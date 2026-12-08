@@ -1,0 +1,100 @@
+# Auditoria de segurança e qualidade em todo push/PR e semanalmente.
+name: security-and-quality
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Segredos (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Gitleaks (histórico completo)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest \
+            git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore --redact --no-banner -v
+
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          semgrep scan --metrics=off --error \
+            --config .semgrep/project-rules.yml \
+            --config p/owasp-top-ten --config p/javascript --config p/typescript \
+            --config p/secrets --config p/xss --config p/sql-injection --config p/php \
+            --exclude node_modules --exclude .claude
+
+  deps:
+    name: Dependências (npm audit, OSV, Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - name: OSV-Scanner
+        run: |
+          docker run --rm -v "$PWD:/src" ghcr.io/google/osv-scanner:latest scan source -r /src
+      - name: Trivy (vuln, secret, misconfig)
+        run: |
+          docker run --rm -v "$PWD:/src" aquasec/trivy:latest fs --exit-code 1 \
+            --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+            --skip-dirs /src/node_modules --skip-dirs /src/.claude /src
+
+  quality:
+    name: Lint, HTML, duplicação e testes E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: npm i --no-save --ignore-scripts playwright@1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run lint
+      - run: npm run lint:html
+      - run: npm run dup
+      - run: mkdir -p reports && npm run test:e2e
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: reports/*.png, if-no-files-found: ignore }
+
+  dast:
+    name: DAST (OWASP ZAP baseline)
+    runs-on: ubuntu-latest
+    needs: [quality]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: (PORT=4173 HOST=0.0.0.0 node scripts/serve.mjs &) && sleep 2
+      - name: ZAP baseline
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm --network host -v "$PWD:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:4173/ -c .zap-rules.tsv -r reports/zap.html -I
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: zap-report, path: reports/zap.html, if-no-files-found: ignore }

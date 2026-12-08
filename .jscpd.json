@@ -1,0 +1,7 @@
+{
+  "threshold": 5,
+  "minTokens": 60,
+  "reporters": ["console"],
+  "ignore": ["node_modules/**", ".claude/**", "reports/**", "package-lock.json", "**/*.md"],
+  "format": ["javascript", "typescript", "css", "markup", "sql", "php"]
+}

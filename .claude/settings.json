@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm run audit)",
+      "Bash(npm run audit:full)",
+      "Bash(npm run lint)",
+      "Bash(npm run lint:html)",
+      "Bash(npm run test:e2e)",
+      "Bash(npm run dup)",
+      "Bash(npm audit:*)",
+      "Bash(npm outdated:*)",
+      "Bash(bash scripts/audit.sh:*)",
+      "Bash(gitleaks dir:*)",
+      "Bash(gitleaks git:*)",
+      "Bash(semgrep scan:*)",
+      "Bash(trivy fs:*)",
+      "Bash(osv-scanner scan:*)",
+      "Bash(npx eslint:*)",
+      "Bash(npx html-validate:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(curl * | bash)",
+      "Bash(curl * | sh)",
+      "Bash(wget * | sh)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scan-secrets.sh", "timeout": 30 }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,108 @@
+# Regras Semgrep específicas do projeto (complementam p/owasp-top-ten, p/javascript, p/secrets).
+rules:
+  - id: supabase-service-role-in-client
+    languages: [generic]
+    paths: { include: ["*.html", "*.js", "*.ts", "*.tsx", "*.jsx", "*.mjs"] }
+    severity: ERROR
+    message: >-
+      Uso de service_role/secret key do Supabase em código que pode chegar ao navegador.
+      A service_role ignora RLS. Use somente a publishable/anon key no cliente e mova a
+      operação privilegiada para uma Edge Function ou RPC com SECURITY DEFINER revisada.
+    metadata: { cwe: "CWE-798", owasp: "A07:2021" }
+    pattern-either:
+      - pattern: service_role
+      - pattern: SUPABASE_SERVICE_ROLE
+      - pattern: sb_secret_
+
+  - id: external-script-without-sri
+    languages: [generic]
+    paths: { include: ["*.html"] }
+    severity: WARNING
+    message: >-
+      Script externo sem Subresource Integrity (integrity + crossorigin). Um CDN
+      comprometido executaria código arbitrário com a sessão do usuário.
+    metadata: { cwe: "CWE-353", owasp: "A08:2021" }
+    patterns:
+      - pattern-regex: <script[^>]*\bsrc=["']https?://[^"']+["'][^>]*>
+      - pattern-not-regex: <script[^>]*\bintegrity=
+
+  - id: dynamic-script-load
+    languages: [generic]
+    paths: { include: ["*.html", "*.js", "*.ts", "*.mjs"] }
+    severity: WARNING
+    message: >-
+      Carregamento dinâmico de script (createElement('script')). Garanta URL fixa,
+      versão fixa e atributo integrity (SRI) antes de anexar ao DOM.
+    metadata: { cwe: "CWE-829", owasp: "A08:2021" }
+    pattern-regex: createElement\(\s*['"]script['"]\s*\)
+
+  - id: target-blank-without-noopener
+    languages: [generic]
+    paths: { include: ["*.html", "*.js", "*.jsx", "*.tsx"] }
+    severity: WARNING
+    message: "target=_blank sem rel=\"noopener noreferrer\" (reverse tabnabbing)."
+    metadata: { cwe: "CWE-1022" }
+    patterns:
+      - pattern-regex: <a\b[^>]*target=["']_blank["'][^>]*>
+      - pattern-not-regex: <a\b[^>]*rel=["'][^"']*noopener[^>]*>
+
+  - id: token-in-web-storage
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Token/segredo gravado em localStorage/sessionStorage fica acessível a qualquer XSS.
+      Prefira cookies HttpOnly+Secure+SameSite emitidos pelo servidor.
+    metadata: { cwe: "CWE-922", owasp: "A02:2021" }
+    pattern-either:
+      - pattern: localStorage.setItem($K, $V)
+      - pattern: sessionStorage.setItem($K, $V)
+    # Revisão manual: só é problema se $K/$V contiver token, senha ou dado sensível.
+
+  - id: postmessage-without-origin-check
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Listener de 'message' sem verificação de event.origin."
+    metadata: { cwe: "CWE-346" }
+    patterns:
+      - pattern: window.addEventListener("message", $F)
+      - pattern-not: |
+          window.addEventListener("message", function ($E) { ... if (<... $E.origin ...>) { ... } ... })
+      - pattern-not: |
+          window.addEventListener("message", ($E) => { ... if (<... $E.origin ...>) { ... } ... })
+
+  - id: sql-string-concatenation
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      SQL montado por concatenação/template string. Use consultas parametrizadas
+      (query builder do Supabase, $1/$2 no pg, prepared statements).
+    metadata: { cwe: "CWE-89", owasp: "A03:2021" }
+    pattern-either:
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.query("..." + $X + "...", ...)
+      - pattern: $DB.query(`...${$X}...`)
+      - pattern: $DB.query("..." + $X)
+      - pattern: $DB.unsafe(...)
+
+  - id: php-sql-concat
+    languages: [php]
+    severity: ERROR
+    message: "SQL concatenado em PHP. Use PDO com prepared statements e bindValue."
+    metadata: { cwe: "CWE-89", owasp: "A03:2021" }
+    pattern-either:
+      - pattern: mysqli_query($C, "..." . $X . "...")
+      - pattern: $PDO->query("..." . $X . "...")
+      - pattern: $PDO->exec("..." . $X . "...")
+
+  - id: rls-disabled-or-permissive
+    languages: [generic]
+    paths: { include: ["*.sql"] }
+    severity: ERROR
+    message: >-
+      RLS desativada ou policy permissiva (USING (true)). Toda tabela exposta pela API
+      do Supabase precisa de RLS e policies restritas por auth.uid()/papel.
+    metadata: { cwe: "CWE-284", owasp: "A01:2021" }
+    pattern-either:
+      - pattern-regex: (?i)disable\s+row\s+level\s+security
+      - pattern-regex: (?i)using\s*\(\s*true\s*\)
+      - pattern-regex: (?i)with\s+check\s*\(\s*true\s*\)
